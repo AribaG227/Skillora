@@ -1,0 +1,120 @@
+/* Skillora AI features. Talks ONLY to the Skillora backend (never to Adaption directly).
+   The Adaption API key lives in backend/.env and is never present in this file. */
+const API = (window.SKILLORA_API || 'http://localhost:3001').replace(/\/+$/, '');
+let RT = ''; // resume text from the latest upload/paste, kept in memory only (not saved)
+
+async function aiPost(path, body) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 90000);
+  try {
+    const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c.signal });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((j && j.error && j.error.message) || 'The request failed (' + r.status + ').');
+    if (!j || !j.data) throw new Error('The server sent an unexpected reply.');
+    return j.data;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('The request took too long. Please try again.');
+    if (e instanceof TypeError) throw new Error('Cannot reach the Skillora server at ' + API + '. Is the backend running?');
+    throw e;
+  } finally { clearTimeout(t); }
+}
+const lst = (a) => (a && a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="mu">Nothing listed.</p>');
+const busy = (m) => `<div class="aibusy"><span class="spin"></span><p>${m}</p></div>`;
+const aerr = (m) => `<div class="aierr"><b>Something went wrong.</b><p>${esc(m)}</p></div>`;
+const val = (id) => { const e = $('#' + id); return e ? e.value : ''; };
+const checked = (n) => [...document.querySelectorAll(`input[name="${n}"]:checked`)].map((e) => e.value);
+
+/* ---------- Career assistant ---------- */
+const INT = ['Technology', 'Business', 'Design', 'Engineering', 'Marketing', 'Finance', 'Research'];
+const SOFT = ['Communication', 'Leadership', 'Creativity', 'Problem-solving'];
+const cb = (n, a) => a.map((x) => `<label class="ck"><input type="checkbox" name="${n}" value="${x}"> ${x}</label>`).join('');
+const fld = (id, l, ph = '') => `<label>${l}<input id="${id}" placeholder="${ph}"></label>`;
+
+function careerResult(d) {
+  return `<h2>Your career paths</h2>${d.careers.map((c, i) => `<div class="ft2"><span class="num">0${i + 1}</span><div><h3>${esc(c.title)}</h3><p>${esc(c.whyItMatches)}</p><dl><dt>Job roles</dt><dd>${esc(c.jobRoles.join(', ') || '-')}</dd><dt>Skills needed</dt><dd>${esc(c.skillsNeeded.join(', ') || '-')}</dd></dl></div></div>`).join('')}
+<h2>Skill gap analysis</h2><h3>Skills you already have</h3><p>${d.skillGap.skillsYouHave.map((s) => ch(s, 'ok')).join('') || '<span class="mu">None listed.</span>'}</p>
+<h3>Skills to learn (most important first)</h3>${d.skillGap.missingSkills.map((m) => `<div class="job"><div><b>${esc(m.skill)}</b> ${m.priority ? ch(m.priority, m.priority == 'high' ? 'no' : m.priority == 'medium' ? 'pt' : '') : ''}<p class="mu" style="margin:2px 0">${esc(m.whyItMatters)}</p></div></div>`).join('') || '<p class="mu">No gaps listed.</p>'}
+<h2>Personalised roadmap</h2>${['beginner', 'intermediate', 'advanced'].map((k) => { const s = d.roadmap[k]; return `<div class="ft2"><span class="num" style="font-size:20px">${k[0].toUpperCase() + k.slice(1)}</span><div><dl><dt>Skills to learn</dt><dd>${esc(s.skills.join(', ') || '-')}</dd><dt>Topics</dt><dd>${lst(s.topics)}</dd><dt>Practical projects</dt><dd>${lst(s.projects)}</dd><dt>Learning objectives</dt><dd>${lst(s.objectives)}</dd><dt>Expected outcomes</dt><dd>${lst(s.outcomes)}</dd></dl></div></div>`; }).join('')}
+<h2>Action plan</h2><dl><dt>Immediate next steps</dt><dd>${lst(d.actionPlan.immediateSteps)}</dd><dt>Weekly learning goals</dt><dd>${lst(d.actionPlan.weeklyGoals)}</dd><dt>Portfolio projects</dt><dd>${lst(d.actionPlan.portfolioProjects)}</dd><dt>Internship preparation</dt><dd>${lst(d.actionPlan.internshipPrep)}</dd></dl>
+<p class="mu">AI suggestions are guidance based on what you entered. They are not a guarantee of any job or outcome.</p>
+<div class="bt"><button class="btn sm" onclick="aiToRoadmap()">Add missing skills to my Learn roadmap</button></div>`;
+}
+
+R.ai = () => sec('s', `<p class="ey">Powered by Adaption</p><h1>Skillora AI Career Assistant</h1><p class="lead">Tell us about yourself. You get career paths, a skill-gap analysis, a roadmap and an action plan based only on what you enter.</p>`) +
+  sec('', `<div class="g2"><div id="aiform"><h3>About you</h3><div class="row"><label>Education level<select id="ed"><option value="">Select…</option><option>High school</option><option>Diploma</option><option>Undergraduate</option><option>Postgraduate</option><option>Graduate (working)</option></select></label>${fld('dg', 'Degree / stream', 'e.g. B.Tech Computer Science')}${fld('yr', 'Year of study', 'e.g. 2nd year')}</div>
+<h3>Interests</h3><div>${cb('int', INT)}</div>${fld('oi', 'Other interests')}
+<h3>Current skills</h3>${fld('ts', 'Programming languages & technical skills (comma separated)', 'Python, SQL, Excel')}<div>${cb('sk', SOFT)}</div>${fld('os', 'Other skills')}
+<h3>Career goals</h3><div class="row">${fld('cf', 'Desired career field')}${fld('pr', 'Preferred job roles')}</div>${fld('st', 'Short-term goals')}${fld('lt', 'Long-term goals')}
+<div class="bt"><button class="btn" id="aigo" onclick="aiCareer()">Generate my career plan</button></div></div>
+<div id="aiout">${S.aiC ? careerResult(S.aiC) : em('Your personalised plan will appear here.', 'Learn how Skillora works', '#home')}</div></div>`);
+
+async function aiCareer() {
+  const o = $('#aiout'), b = $('#aigo');
+  const body = { educationLevel: val('ed'), degree: val('dg'), year: val('yr'), interests: checked('int'), otherInterests: val('oi'), technicalSkills: val('ts'), softSkills: checked('sk'), otherSkills: val('os'), careerField: val('cf'), preferredRoles: val('pr'), shortTermGoals: val('st'), longTermGoals: val('lt') };
+  if (!body.educationLevel || !body.degree.trim()) { o.innerHTML = aerr('Please choose your education level and enter your degree or stream.'); return; }
+  b.disabled = true; o.innerHTML = busy('Skillora AI is building your plan. This can take up to a minute…');
+  try { const d = await aiPost('/api/career/recommend', body); S.aiC = d; S.aiCprofile = body; sv(); o.innerHTML = careerResult(d); }
+  catch (e) { o.innerHTML = aerr(e.message); }
+  finally { b.disabled = false; }
+}
+function aiToRoadmap() {
+  const m = ((S.aiC && S.aiC.skillGap.missingSkills) || []).map((x) => x.skill);
+  const known = Object.keys(SK), hit = m.filter((x) => known.includes(x));
+  S.aiRF = { target: (S.aiC.careers[0] || {}).title || '', skills: (S.aiCprofile && S.aiCprofile.technicalSkills) || '', hours: 6, level: 'beginner' };
+  if (hit.length) S.road = [...new Set([...S.road, ...hit])];
+  sv(); location.hash = 'learn';
+}
+
+/* ---------- AI resume analysis (inside Match) ---------- */
+const _analyze = analyze;
+analyze = function (t, src, d) { RT = typeof t === 'string' ? t : ''; return _analyze(t, src, d); };
+function resumeAI(r) {
+  return `<h3>AI resume feedback</h3><p>${esc(r.overallFeedback)}</p><dl><dt>Strengths</dt><dd>${lst(r.strengths)}</dd><dt>Skills found</dt><dd>${r.skills.technical.concat(r.skills.soft).map((s) => ch(s)).join('') || '-'}</dd>
+<dt>Missing or weak sections</dt><dd>${r.weakSections.length ? lst(r.weakSections.map((w) => w.section + ': ' + w.issue)) : '<p class="mu">None flagged.</p>'}</dd><dt>Suggested improvements</dt><dd>${lst(r.improvements.map((w) => (w.section ? w.section + ': ' : '') + w.suggestion))}</dd>
+<dt>Relevant roles</dt><dd>${lst(r.relevantRoles)}</dd><dt>Skills to develop</dt><dd>${lst(r.skillsToDevelop)}</dd><dt>Next actions</dt><dd>${lst(r.actionItems)}</dd></dl>
+<p class="mu">AI feedback is advice, not a guarantee of ATS approval or selection. Check every suggestion before using it.</p>`;
+}
+async function aiResume() {
+  const o = $('#airs'), b = $('#airb');
+  if (!RT || RT.trim().length < 80) { o.innerHTML = aerr('No resume text is loaded yet. Upload or paste your resume above first.'); return; }
+  if (!$('#aic').checked) { o.innerHTML = aerr('Please tick the consent box first. Your resume text is only sent when you agree.'); return; }
+  b.disabled = true; o.innerHTML = busy('Skillora AI is reading your resume…');
+  try { o.innerHTML = resumeAI(await aiPost('/api/resume/analyze', { resumeText: RT })); }
+  catch (e) { o.innerHTML = aerr(e.message); }
+  finally { b.disabled = false; }
+}
+const _match = R.match;
+R.match = () => _match() + sec('', `<h2>3. AI resume feedback <span class="ch sm">Adaption AI</span></h2><p class="mu">Get written feedback on your resume. The text is sent to the Skillora server and Adaption for this one request and is not stored.</p>
+<label class="ck"><input type="checkbox" id="aic"> I agree to send my resume text to the Skillora server and Adaption AI for analysis.</label>
+<div class="bt"><button class="btn sm" id="airb" onclick="aiResume()">Analyze with AI</button></div><div id="airs">${RT ? '' : em('Upload, paste or pick a resume above to enable AI feedback.', 'Build a resume', '#craft')}</div>`);
+
+/* ---------- AI roadmap (inside Learn) ---------- */
+const aiKeys = (r) => r.stages.flatMap((s, i) => s.milestones.map((m, j) => i + '-' + j));
+function aiRoadHTML() {
+  const a = S.aiR, f = S.aiRF || {};
+  const form = `<div class="row">${fld('rt', 'Target career', 'e.g. Data Analyst').replace('<input', `<input value="${esc(f.target || '')}"`)}${fld('rs2', 'Current skills (comma separated)').replace('<input', `<input value="${esc(f.skills || '')}"`)}</div>
+<div class="row"><label>Hours per week<input id="rh" type="number" min="1" max="60" value="${esc(f.hours || 6)}"></label><label>Current level<select id="rl">${['beginner', 'intermediate', 'advanced'].map((x) => `<option ${f.level == x ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
+<div class="bt"><button class="btn" id="rgo" onclick="aiRoad()">Generate AI roadmap</button></div><div id="rout">`;
+  if (!a) return form + '</div>';
+  const keys = aiKeys(a.data), done = keys.filter((k) => a.done[k]).length, pct = keys.length ? Math.round((done / keys.length) * 100) : 0;
+  return form + `<div style="margin-top:24px"><div class="bar"><i style="width:${pct}%"></i></div><p>${done}/${keys.length} milestones completed (${pct}%)</p><p>${esc(a.data.summary)}</p>
+<div class="tl">${a.data.stages.map((s, i) => `<div><h3>${esc(s.name)} ${s.duration ? ch(s.duration) : ''}</h3><p><b>Skills:</b> ${esc(s.skills.join(', ') || '-')}</p><p><b>Topics:</b> ${esc(s.topics.join(' → ') || '-')}</p><p><b>Projects:</b> ${esc(s.projects.join('; ') || '-')}</p>
+${s.milestones.map((m, j) => `<label class="ck" style="display:block"><input type="checkbox" ${a.done[i + '-' + j] ? 'checked' : ''} onchange="aiMs('${i}-${j}',this.checked)"> ${esc(m)}</label>`).join('')}<p class="mu">${esc(s.outcomes.join(' '))}</p></div>`).join('')}</div>
+<p class="mu">Roadmaps are AI-generated suggestions. Verify resources and timelines for yourself.</p></div></div>`;
+}
+const aiMs = (k, v) => { S.aiR.done[k] = v; sv(); go(); };
+async function aiRoad() {
+  const o = $('#rout'), b = $('#rgo');
+  const f = { target: val('rt'), skills: val('rs2'), hours: val('rh'), level: val('rl') };
+  S.aiRF = f;
+  if (!f.target.trim()) { o.innerHTML = aerr('Please enter a target career.'); return; }
+  b.disabled = true; o.innerHTML = busy('Skillora AI is planning your roadmap…');
+  try {
+    const d = await aiPost('/api/roadmap/generate', { targetCareer: f.target, currentSkills: f.skills, level: f.level, hoursPerWeek: Number(f.hours) });
+    S.aiR = { data: d, done: {} }; sv(); go();
+  } catch (e) { o.innerHTML = aerr(e.message); }
+  finally { b.disabled = false; }
+}
+const _learn = R.learn;
+R.learn = () => _learn() + sec('s', `<h2>AI learning roadmap <span class="ch sm">Adaption AI</span></h2><p class="mu">Pick a target career and your weekly time. The AI builds stages and milestones you can tick off.</p>${aiRoadHTML()}`);
+
+go();

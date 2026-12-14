@@ -53,13 +53,22 @@ async function generateText({ instructions, input, maxTokens = 4000, temperature
       throw new AdaptionError('The AI service returned an unreadable response.', 502, 'bad_response');
     }
 
-    console.log('[ai] response structure:', JSON.stringify({
-  keys: Object.keys(data || {}),
+    console.log('[ai] response details:', JSON.stringify({
+  status: data?.status,
+  error: data?.error ? {
+    code: data.error.code,
+    message: data.error.message
+  } : null,
+  incompleteReason: data?.incomplete_details?.reason,
   outputTypes: (data?.output || []).map(item => ({
     type: item?.type,
+    status: item?.status,
     contentTypes: (item?.content || []).map(c => c?.type)
   })),
-  hasOutputText: Boolean(data?.output_text)
+  usage: {
+    outputTokens: data?.usage?.output_tokens,
+    reasoningTokens: data?.usage?.output_tokens_details?.reasoning_tokens
+  }
 }));
     if (data && (data.status === 'failed' || data.error)) throw new AdaptionError('The AI service could not complete the request.', 502, 'upstream_failed');
     const text = textOf(data);

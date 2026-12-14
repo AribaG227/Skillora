@@ -52,6 +52,15 @@ async function generateText({ instructions, input, maxTokens = 4000, temperature
       if (e && e.name === 'AbortError') throw new AdaptionError('The AI service took too long to respond. Please try again.', 504, 'timeout');
       throw new AdaptionError('The AI service returned an unreadable response.', 502, 'bad_response');
     }
+
+    console.log('[ai] response structure:', JSON.stringify({
+  keys: Object.keys(data || {}),
+  outputTypes: (data?.output || []).map(item => ({
+    type: item?.type,
+    contentTypes: (item?.content || []).map(c => c?.type)
+  })),
+  hasOutputText: Boolean(data?.output_text)
+}));
     if (data && (data.status === 'failed' || data.error)) throw new AdaptionError('The AI service could not complete the request.', 502, 'upstream_failed');
     const text = textOf(data);
     if (!text) throw new AdaptionError('The AI service returned an empty answer. Please try again.', 502, 'empty');

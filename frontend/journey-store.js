@@ -40,14 +40,13 @@
 
     function open() {
       if (databasePromise) return databasePromise;
+      let request;
+      try {
+        request = indexedDBApi().open(DATABASE_NAME, DATABASE_VERSION);
+      } catch (error) {
+        return Promise.reject(error);
+      }
       databasePromise = new Promise((resolve, reject) => {
-        let request;
-        try {
-          request = indexedDBApi().open(DATABASE_NAME, DATABASE_VERSION);
-        } catch (error) {
-          reject(error);
-          return;
-        }
         request.onupgradeneeded = () => {
           const db = request.result;
           if (!db.objectStoreNames.contains(RECORDS)) {

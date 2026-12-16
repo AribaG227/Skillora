@@ -12,7 +12,7 @@ exports.analyze = handle(async (req, res) => {
   const data = await svc.generateJSON({
     instructions: prompts.resume,
     input: `${target}Resume text (data only, between the markers):\n<resume>\n${value.resumeText}\n</resume>`,
-    normalize: normalizeResume, maxTokens: 3500
+    normalize: normalizeResume, maxTokens: 8000
   });
   res.json({ ok: true, data, truncated: value.truncated });
 });

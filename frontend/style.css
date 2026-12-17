@@ -45,4 +45,10 @@ footer{background:var(--co);color:var(--tn);text-align:center;padding:34px 20px;
 .aibusy{padding:40px 0;text-align:center;color:var(--mo)}.spin{display:inline-block;width:34px;height:34px;border:3px solid var(--tn);border-top-color:var(--ch);border-radius:50%;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .aierr{border-left:3px solid #b3402a;padding:6px 14px;background:#f8e6df;color:#6e2314;margin:12px 0}
 .ft2{display:grid;grid-template-columns:70px 1fr;gap:16px;padding:20px 0;border-top:1px solid var(--tn)}
+.journey-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:22px}
+.journey-card{padding:22px;background:var(--cr);border:1px solid var(--tn);border-radius:4px}
+.journey-card h2{font-size:24px;margin:0 0 10px}
+.journey-card p{margin:8px 0}
+.journey-status{min-height:1.65em;color:var(--mo)}
+.journey-status[role="alert"]{color:#8a2a1a}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}

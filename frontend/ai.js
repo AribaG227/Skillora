@@ -20,6 +20,17 @@ async function aiPost(path, body) {
 const lst = (a) => (a && a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="mu">Nothing listed.</p>');
 const busy = (m) => `<div class="aibusy"><span class="spin"></span><p>${m}</p></div>`;
 const aerr = (m) => `<div class="aierr"><b>Something went wrong.</b><p>${esc(m)}</p></div>`;
+async function saveJourneyRecord(record, outputSelector) {
+  try {
+    await JourneyStore.createRecord(record);
+  } catch (error) {
+    console.warn('Could not save the successful AI result to My Journey.', error);
+    const output = $(outputSelector);
+    if (output) {
+      output.innerHTML += '<div class="aierr journey-save-warning" role="status"><b>My Journey save failed.</b><p>Your AI result is still available.</p></div>';
+    }
+  }
+}
 const val = (id) => { const e = $('#' + id); return e ? e.value : ''; };
 const checked = (n) => [...document.querySelectorAll(`input[name="${n}"]:checked`)].map((e) => e.value);
 
@@ -52,7 +63,11 @@ async function aiCareer() {
   const body = { educationLevel: val('ed'), degree: val('dg'), year: val('yr'), interests: checked('int'), otherInterests: val('oi'), technicalSkills: val('ts'), softSkills: checked('sk'), otherSkills: val('os'), careerField: val('cf'), preferredRoles: val('pr'), shortTermGoals: val('st'), longTermGoals: val('lt') };
   if (!body.educationLevel || !body.degree.trim()) { o.innerHTML = aerr('Please choose your education level and enter your degree or stream.'); return; }
   b.disabled = true; o.innerHTML = busy('Skillora AI is building your plan. This can take up to a minute…');
-  try { const d = await aiPost('/api/career/recommend', body); S.aiC = d; S.aiCprofile = body; sv(); o.innerHTML = careerResult(d); }
+  try {
+    const d = await aiPost('/api/career/recommend', body);
+    S.aiC = d; S.aiCprofile = body; sv(); o.innerHTML = careerResult(d);
+    void saveJourneyRecord({ type: 'career-plan', profile: body, result: d }, '#aiout');
+  }
   catch (e) { o.innerHTML = aerr(e.message); }
   finally { b.disabled = false; }
 }
@@ -77,8 +92,13 @@ async function aiResume() {
   const o = $('#airs'), b = $('#airb');
   if (!RT || RT.trim().length < 80) { o.innerHTML = aerr('No resume text is loaded yet. Upload or paste your resume above first.'); return; }
   if (!$('#aic').checked) { o.innerHTML = aerr('Please tick the consent box first. Your resume text is only sent when you agree.'); return; }
+  const sourceLabel = S.ex && S.ex.src ? S.ex.src : '';
   b.disabled = true; o.innerHTML = busy('Skillora AI is reading your resume…');
-  try { o.innerHTML = resumeAI(await aiPost('/api/resume/analyze', { resumeText: RT })); }
+  try {
+    const feedback = await aiPost('/api/resume/analyze', { resumeText: RT });
+    o.innerHTML = resumeAI(feedback);
+    void saveJourneyRecord({ type: 'resume-analysis', sourceLabel, feedback }, '#airs');
+  }
   catch (e) { o.innerHTML = aerr(e.message); }
   finally { b.disabled = false; }
 }
@@ -109,8 +129,10 @@ async function aiRoad() {
   if (!f.target.trim()) { o.innerHTML = aerr('Please enter a target career.'); return; }
   b.disabled = true; o.innerHTML = busy('Skillora AI is planning your roadmap…');
   try {
-    const d = await aiPost('/api/roadmap/generate', { targetCareer: f.target, currentSkills: f.skills, level: f.level, hoursPerWeek: Number(f.hours) });
+    const request = { targetCareer: f.target, currentSkills: f.skills, level: f.level, hoursPerWeek: Number(f.hours) };
+    const d = await aiPost('/api/roadmap/generate', request);
     S.aiR = { data: d, done: {} }; sv(); go();
+    void saveJourneyRecord({ type: 'learning-roadmap', request, roadmap: d, milestoneProgress: {} }, '#rout');
   } catch (e) { o.innerHTML = aerr(e.message); }
   finally { b.disabled = false; }
 }

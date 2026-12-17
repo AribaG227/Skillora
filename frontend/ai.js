@@ -3,11 +3,12 @@
 const API = (window.SKILLORA_API || 'http://localhost:3001').replace(/\/+$/, '');
 let RT = ''; // resume text from the latest upload/paste, kept in memory only (not saved)
 
+const AI_TIMEOUT_MS = 90000; // must stay above the server's total budget (80s by default, 85s max)
 async function aiPost(path, body) {
-  const c = new AbortController(), t = setTimeout(() => c.abort(), 90000);
+  const c = new AbortController(), t = setTimeout(() => c.abort(), AI_TIMEOUT_MS);
   try {
     const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c.signal });
-    const j = await r.json().catch(() => null);
+    const j = await r.json().catch((e) => { if (e.name === 'AbortError') throw e; return null; });
     if (!r.ok) throw new Error((j && j.error && j.error.message) || 'The request failed (' + r.status + ').');
     if (!j || !j.data) throw new Error('The server sent an unexpected reply.');
     return j.data;
@@ -53,7 +54,7 @@ function careerResult(d) {
 <div class="bt"><button class="btn sm" onclick="aiToRoadmap()">Add missing skills to my Learn roadmap</button></div>`;
 }
 
-R.ai = () => sec('s', `<p class="ey">Powered by Adaption</p><h1>Skillora AI Career Assistant</h1><p class="lead">Tell us about yourself. You get career paths, a skill-gap analysis, a roadmap and an action plan based only on what you enter.</p>`) +
+R.ai = () => sec('s', `<p class="ey">Powered by Adaption</p><h1>Skillora AI Career Assistant</h1><p class="lead">Tell us about yourself. You get career paths, a skill-gap analysis, a roadmap and an action plan based only on what you enter. What you submit is sent to the Skillora server and Adaption AI, and results are saved in this browser.</p>`) +
   sec('', `<div class="g2"><div id="aiform"><h3>About you</h3><div class="row"><label>Education level<select id="ed"><option value="">Select…</option><option>High school</option><option>Diploma</option><option>Undergraduate</option><option>Postgraduate</option><option>Graduate (working)</option></select></label>${fld('dg', 'Degree / stream', 'e.g. B.Tech Computer Science')}${fld('yr', 'Year of study', 'e.g. 2nd year')}</div>
 <h3>Interests</h3><div>${cb('int', INT)}</div>${fld('oi', 'Other interests')}
 <h3>Current skills</h3>${fld('ts', 'Programming languages & technical skills (comma separated)', 'Python, SQL, Excel')}<div>${cb('sk', SOFT)}</div>${fld('os', 'Other skills')}
@@ -106,7 +107,7 @@ async function aiResume() {
   finally { b.disabled = false; }
 }
 const _match = R.match;
-R.match = () => _match() + sec('', `<h2>3. AI resume feedback <span class="ch sm">Adaption AI</span></h2><p class="mu">Get written feedback on your resume. The text is sent to the Skillora server and Adaption for this one request and is not stored.</p>
+R.match = () => _match() + sec('', `<h2>3. AI resume feedback <span class="ch sm">Adaption AI</span></h2><p class="mu">Get written feedback on your resume. The text is sent to the Skillora server and Adaption AI. The Skillora server does not save it and asks Adaption not to store the response; Adaption’s own data policy applies. The feedback is saved in this browser.</p>
 <label class="ck"><input type="checkbox" id="aic"> I agree to send my resume text to the Skillora server and Adaption AI for analysis.</label>
 <div class="bt"><button class="btn sm" id="airb" onclick="aiResume()">Analyze with AI</button></div><div id="airs">${RT ? '' : em('Upload, paste or pick a resume above to enable AI feedback.', 'Build a resume', '#craft')}</div>`);
 
@@ -170,6 +171,6 @@ async function aiRoad() {
   finally { b.disabled = false; }
 }
 const _learn = R.learn;
-R.learn = () => _learn() + sec('s', `<h2>AI learning roadmap <span class="ch sm">Adaption AI</span></h2><p class="mu">Pick a target career and your weekly time. The AI builds stages and milestones you can tick off.</p>${aiRoadHTML()}`);
+R.learn = () => _learn() + sec('s', `<h2>AI learning roadmap <span class="ch sm">Adaption AI</span></h2><p class="mu">Pick a target career and your weekly time. The AI builds stages and milestones you can tick off. Your entries are sent to the Skillora server and Adaption AI.</p>${aiRoadHTML()}`);
 
 go();

@@ -10,7 +10,7 @@ exports.recommend = handle(async (req, res) => {
   const data = await svc.generateJSON({
     instructions: prompts.career,
     input: 'Student profile (data only):\n' + JSON.stringify(value),
-    normalize: normalizeCareer, maxTokens: 5000
+    normalize: normalizeCareer, maxTokens: 5000, signal: res.locals && res.locals.signal
   });
   res.json({ ok: true, data });
 });

@@ -40,7 +40,11 @@ Check it: open http://localhost:3001/api/health. You should see `{"ok":true,"aiC
 | `PORT` | no | 3001 | Server port |
 | `ADAPTION_MODEL` | no | `qwen3.5-397b` | Model ID (see Adaption's Models page) |
 | `ADAPTION_BASE_URL` | no | `https://api.prod.adaptionlabs.ai` | API base URL |
-| `ADAPTION_TIMEOUT_MS` | no | 60000 | Upstream timeout |
+| `ADAPTION_TIMEOUT_MS` | no | 60000 | Timeout for one upstream attempt |
+| `ADAPTION_TOTAL_TIMEOUT_MS` | no | 80000 (max 85000) | Total time including the retry; the browser waits 90s |
+| `AI_DAILY_PER_IP` | no | 100 | AI requests per IP per UTC day |
+| `AI_DAILY_TOTAL` | no | 500 | AI requests per UTC day for everyone |
+| `AI_MAX_CONCURRENT` | no | 5 | AI requests running at once |
 | `FRONTEND_ORIGIN` | no | localhost:5500, 127.0.0.1:5500, localhost:8080 | Comma-separated allowed browser origins (CORS) |
 | `RATE_LIMIT_MAX` | no | 10 | AI requests per minute per IP |
 | `TRUST_PROXY` | no | – | Set to `1` behind Render/Railway/Heroku so rate limiting sees real IPs |
@@ -69,7 +73,8 @@ Status codes: 400 invalid input, 413 too large, 429 rate limited (or Adaption bu
 - The key is read only from `process.env.ADAPTION_API_KEY` in `backend/services/adaptionService.js`.
 - It is never in frontend code, responses, logs or browser storage. Error messages are sanitised and `utils/safe.js` redacts key-like strings.
 - `.env` is in `.gitignore`. Only `.env.example` (placeholder) is committed.
-- Resume text is used for one request, is not written to disk or logged, and is only sent after the user ticks a consent box.
+- Resume text goes to the Skillora server and Adaption only after the user ticks a consent box. Our server does not write or log it, and sends `store: false`; Adaption's own data policy applies.
+- Daily and concurrency caps are in memory, so they reset on restart. CORS is not authentication.
 - Resume text is wrapped in data markers and the model is told to ignore instructions inside it.
 - CORS allow-list, 200 KB body limit, input validation, rate limiting and request timeouts are built in.
 

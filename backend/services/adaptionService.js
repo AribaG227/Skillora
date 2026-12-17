@@ -9,7 +9,9 @@ class AdaptionError extends Error {
 const cfg = () => ({
   base: (process.env.ADAPTION_BASE_URL || 'https://api.prod.adaptionlabs.ai').replace(/\/+$/, ''),
   model: process.env.ADAPTION_MODEL || 'qwen3.5-397b',
-  timeout: Number(process.env.ADAPTION_TIMEOUT_MS) || 60000
+  timeout: Number(process.env.ADAPTION_TIMEOUT_MS) || 60000, // one attempt
+  // Both attempts together. Capped below the browser's 90s limit.
+  total: Math.min(Number(process.env.ADAPTION_TOTAL_TIMEOUT_MS) || 80000, 85000)
 });
 
 function textOf(data) {
@@ -21,13 +23,20 @@ function textOf(data) {
   return parts.join('\n');
 }
 
+const cancelled = () => new AdaptionError('The request was cancelled.', 499, 'client_closed');
+const MIN_RETRY_MS = 15000; // a retry with less time than this is unlikely to finish
+
 // Sends one request and returns the model's text.
-async function generateText({ instructions, input, maxTokens = 4000, temperature = 0.4 }, fetchImpl = globalThis.fetch) {
+async function generateText({ instructions, input, maxTokens = 4000, temperature = 0.4, timeoutMs, signal }, fetchImpl = globalThis.fetch) {
   const key = process.env.ADAPTION_API_KEY;
   if (!key) throw new AdaptionError('The AI service is not configured on the server.', 503, 'not_configured');
   const { base, model, timeout } = cfg();
+  if (signal && signal.aborted) throw cancelled();
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeout);
+  const stop = () => ctl.abort();
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(stop, timeoutMs || timeout);
+  const aborted = () => (signal && signal.aborted ? cancelled() : new AdaptionError('The AI service took too long to respond. Please try again.', 504, 'timeout'));
   try {
     let res;
     try {
@@ -38,7 +47,7 @@ async function generateText({ instructions, input, maxTokens = 4000, temperature
         signal: ctl.signal
       });
     } catch (e) {
-      if (e && e.name === 'AbortError') throw new AdaptionError('The AI service took too long to respond. Please try again.', 504, 'timeout');
+      if (e && e.name === 'AbortError') throw aborted();
       throw new AdaptionError('Could not reach the AI service. Please try again shortly.', 502, 'network');
     }
     if (!res.ok) {
@@ -49,15 +58,14 @@ async function generateText({ instructions, input, maxTokens = 4000, temperature
     }
     let data;
     try { data = await res.json(); } catch (e) {
-      if (e && e.name === 'AbortError') throw new AdaptionError('The AI service took too long to respond. Please try again.', 504, 'timeout');
+      if (e && e.name === 'AbortError') throw aborted();
       throw new AdaptionError('The AI service returned an unreadable response.', 502, 'bad_response');
     }
 
     console.log('[ai] response details:', JSON.stringify({
   status: data?.status,
   error: data?.error ? {
-    code: data.error.code,
-    message: data.error.message
+    code: data.error.code // no message: it could echo submitted text
   } : null,
   incompleteReason: data?.incomplete_details?.reason,
   outputTypes: (data?.output || []).map(item => ({
@@ -74,15 +82,22 @@ async function generateText({ instructions, input, maxTokens = 4000, temperature
     const text = textOf(data);
     if (!text) throw new AdaptionError('The AI service returned an empty answer. Please try again.', 502, 'empty');
     return text;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', stop);
+  }
 }
 
 // Asks for JSON, parses it and validates it with `normalize`. Retries once on bad output.
-async function generateJSON({ instructions, input, normalize, maxTokens }, fetchImpl) {
+async function generateJSON({ instructions, input, normalize, maxTokens, signal }, fetchImpl) {
+  const { timeout, total } = cfg();
+  const deadline = Date.now() + total;
   let lastText = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const extra = attempt ? '\n\nYour previous reply was not valid JSON for the required shape. Reply again with ONLY the JSON object.' : '';
-    lastText = await generateText({ instructions: instructions + extra, input, maxTokens, temperature: attempt ? 0.2 : 0.4 }, fetchImpl);
+    const remaining = deadline - Date.now();
+    if (attempt && remaining < MIN_RETRY_MS) break;
+    lastText = await generateText({ instructions: instructions + extra, input, maxTokens, temperature: attempt ? 0.2 : 0.4, timeoutMs: Math.min(timeout, remaining), signal }, fetchImpl);
     const parsed = extractJSON(lastText);
     const value = parsed && normalize(parsed);
     if (value) return value;

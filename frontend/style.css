@@ -62,7 +62,29 @@ body.pr-on .resume h4{break-after:avoid}body.pr-on .resume li,body.pr-on .resume
 .journey-record h3{margin:0 0 6px}
 .journey-record-actions{display:flex;align-items:center;gap:16px;margin-top:12px}
 .journey-record-detail{margin-top:16px;padding:16px;background:var(--sa);border-radius:4px;overflow-wrap:anywhere}
-.journey-record-detail dl{display:grid;grid-template-columns:minmax(100px,.35fr) minmax(0,1fr);gap:4px 14px}
+..journey-record-detail > dl{
+  display:grid;
+  grid-template-columns:minmax(100px,.35fr) minmax(0,1fr);
+  gap:4px 14px;
+}
+
+.journey-record-detail dl dl{
+  display:block;
+  min-width:0;
+  margin:6px 0;
+}
+
+.journey-record-detail dd{
+  min-width:0;
+  overflow-wrap:break-word;
+  word-break:normal;
+}
+
+.journey-record-detail p,
+.journey-record-detail li{
+  overflow-wrap:break-word;
+  word-break:normal;
+}
 .journey-record-detail dt{align-self:start}
 .journey-record-detail ul{padding-left:22px}
 .journey-record-detail [hidden]{display:none}
@@ -70,3 +92,152 @@ body.pr-on .resume h4{break-after:avoid}body.pr-on .resume li,body.pr-on .resume
 .journey-milestone{display:flex;align-items:flex-start;gap:8px;margin:6px 0;color:var(--tx);font-weight:400}
 .journey-milestone input{width:auto;margin:5px 0 0;padding:0;border:0;border-radius:0;background:transparent;accent-color:var(--ch);flex:none}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
+/* PHASE 4: Mobile navigation and accessibility */
+
+.skip-link{
+  position:absolute;
+  left:-9999px;
+  top:10px;
+  z-index:100;
+  padding:10px 16px;
+  background:var(--ch);
+  color:#fff;
+}
+
+.skip-link:focus{
+  left:10px;
+}
+
+.nav-toggle{
+  display:none;
+  background:var(--ch);
+  color:#fff;
+  border:0;
+  border-radius:4px;
+  min-width:44px;
+  min-height:44px;
+  font-size:24px;
+  cursor:pointer;
+}
+
+:focus-visible{
+  outline:3px solid var(--te);
+  outline-offset:3px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible{
+  outline:2px solid var(--ch);
+  outline-offset:2px;
+}
+
+.btn,.step button,.tabs button{
+  min-height:44px;
+}
+
+@media(max-width:800px){
+  .hd{
+    padding:10px 14px;
+  }
+
+  .nav-toggle{
+    display:block;
+    margin-left:auto;
+  }
+
+  #nv{
+    display:none;
+    flex-basis:100%;
+    flex-direction:column;
+    gap:0;
+    overflow:visible;
+    padding-top:8px;
+  }
+
+  #nv.is-open{
+    display:flex;
+  }
+
+  #nv a{
+    display:block;
+    padding:12px 8px;
+    border-bottom:1px solid var(--tn);
+  }
+
+  .hero,.g2,.cr{
+    grid-template-columns:1fr;
+  }
+
+  .it2 dl{
+    margin-left:0;
+  }
+
+  .band{
+    padding:38px 16px;
+  }
+
+  .resume{
+    padding:18px;
+    overflow-wrap:anywhere;
+  }
+
+  .r-modern .hh{
+    margin:-18px -18px 6px;
+    padding:18px;
+  }
+
+  table{
+    display:block;
+    max-width:100%;
+    overflow-x:auto;
+  }
+
+  .row>*{
+    min-width:0;
+  }
+
+  .step button{
+    width:40px;
+    height:40px;
+  }
+
+  .journey-record-actions{
+    flex-wrap:wrap;
+  }
+}
+
+@media(max-width:480px){
+  body{
+    font-size:14px;
+  }
+
+  h2{
+    font-size:25px;
+  }
+
+  .lead{
+    font-size:16px;
+  }
+
+  .stats{
+    grid-template-columns:1fr 1fr;
+  }
+
+  .job{
+    flex-wrap:wrap;
+  }
+
+  .journey-card{
+    padding:16px;
+  }
+
+  .journey-record-detail dl{
+    grid-template-columns:1fr;
+  }
+
+  .bt .btn{
+    flex:1 1 100%;
+    text-align:center;
+  }
+}

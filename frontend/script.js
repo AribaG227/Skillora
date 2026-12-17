@@ -121,4 +121,34 @@ sec('',r.length?`<div class="bar"><i style="width:${dn/r.length*100}%"></i></div
 <h2 style="margin-top:36px">Your skills</h2><div class="tl">${r.map(s=>{const l=LR[s]||LD,n=l[2].split('|');return `<div class="${S.prog[s]=='Completed'?'dn':''}"><h3>${s} ${ch(l[1])} ${ch(n.length+' weeks (est.)')}</h3><p><b>Why it matters:</b> ${l[0]}</p><p><b>Topics:</b> ${n.join(' → ')}</p><p><b>Outcome:</b> a small project you can add to your resume.</p><p>${RS(s).map(x=>`<a href="${x[1]}" target="_blank" rel="noopener">${esc(x[0])}</a> ${ch(x[2]?'Free':'Paid / audit')}`).join(' ')}</p><select style="max-width:200px" onchange="S.prog['${s}']=this.value;sv();go()">${['Not Started','In Progress','Completed'].map(o=>`<option ${(S.prog[s]||'Not Started')==o?'selected':''}>${o}</option>`).join('')}</select></div>`}).join('')}</div>`:em('No roadmap yet. Compare your resume with a job in Match, or add a skill above.','Go to Match','#match'))};
 function go(){let h=location.hash.slice(1);if(!R[h])h='home';$('#nv').innerHTML=['home','dashboard','discover','craft','match','learn','ai','journey'].map(n=>`<a href="#${n}" class="${n==h?'on':''}">${n=='ai'?'AI Assistant':n=='journey'?'My Journey':n[0].toUpperCase()+n.slice(1)}</a>`).join('');$('#app').innerHTML=R[h]();RL&&RL.restoreAll&&RL.restoreAll();if(PS[h])PS[h]()}
 if(RL){RL.drafts=RL.createDrafts({read:()=>S.drafts,write:v=>{S.drafts=v;sv()}});RL.restoreAll=()=>{try{document.querySelectorAll('#app [data-draft]').forEach(c=>RL.drafts.restore(c))}catch(e){}};['input','change'].forEach(t=>addEventListener(t,e=>{try{RL.drafts.handle(e.target)}catch(x){}}))}
-addEventListener('hashchange',()=>{go();scrollTo(0,0)});go();
+const navToggle=document.querySelector('.nav-toggle');
+const navElement=$('#nv');
+
+if (navToggle && typeof navToggle.addEventListener === 'function') {
+  navToggle.addEventListener('click',()=>{
+    const open=navToggle.getAttribute('aria-expanded')!=='true';
+    navToggle.setAttribute('aria-expanded',String(open));
+    navToggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
+    navElement?.classList?.toggle('is-open',open);
+  });
+}
+
+if (navElement && typeof navElement.addEventListener === 'function') {
+  navElement.addEventListener('click',e=>{
+    if(e.target.closest('a')){
+      navElement.classList?.remove('is-open');
+      navToggle?.setAttribute('aria-expanded','false');
+      navToggle?.setAttribute('aria-label','Open navigation');
+    }
+  });
+}
+
+addEventListener('hashchange',()=>{
+  go();
+  scrollTo(0,0);
+  navElement?.classList?.remove('is-open');
+  navToggle?.setAttribute('aria-expanded','false');
+  navToggle?.setAttribute('aria-label','Open navigation');
+});
+
+go();

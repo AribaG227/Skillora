@@ -18,6 +18,8 @@ class Element {
     this.attributes = {};
     this.listeners = {};
     this.type = '';
+    this.checked = false;
+    this.disabled = false;
   }
   append(child) {
     child.parentElement = this;
@@ -33,6 +35,9 @@ class Element {
   }
   async click() {
     for (const listener of this.listeners.click || []) await listener();
+  }
+  async change() {
+    for (const listener of this.listeners.change || []) await listener();
   }
   querySelector(selector) {
     return this.querySelectorAll(selector)[0] || null;
@@ -59,7 +64,7 @@ class Element {
   }
 }
 
-function setup({ records = [], failList, failGet, failDelete, confirmValue = true, hash = '#home' } = {}) {
+function setup({ records = [], failList, failGet, failDelete, failUpdate, confirmValue = true, hash = '#home' } = {}) {
   const nav = new Element('nav', 'nv');
   const app = new Element('main', 'app');
   const externalElements = new Map();
@@ -84,6 +89,15 @@ function setup({ records = [], failList, failGet, failDelete, confirmValue = tru
       calls.push(['deleteRecord', id]);
       if (failDelete) throw new Error('delete failed');
       return recordsById.delete(id);
+    },
+    async updateRoadmapMilestone(id, milestoneId, completed) {
+      calls.push(['updateRoadmapMilestone', id, milestoneId, completed]);
+      if (failUpdate) throw new Error('update failed');
+      const record = recordsById.get(id);
+      if (!record) return null;
+      record.milestoneProgress ||= {};
+      record.milestoneProgress[milestoneId] = completed;
+      return structuredClone(record);
     }
   };
   const document = {
@@ -229,7 +243,7 @@ test('preserves newest-first order returned by JourneyStore', async () => {
   assert.match(entries[1].textContentDeep, /resume\.pdf/);
 });
 
-test('opens and displays read-only details for each historical record type', async (t) => {
+test('opens and displays details for each historical record type', async (t) => {
   for (const [sectionId, id, expected] of [
     ['resume-vault', 'resume-1', 'Add quantified impact.'],
     ['career-plans', 'career-1', 'Computer Science'],
@@ -245,11 +259,83 @@ test('opens and displays read-only details for each historical record type', asy
       assert.match(detail.textContentDeep, new RegExp(expected));
       assert.ok(app.calls.some(([name, recordId]) => name === 'getRecord' && recordId === id));
       if (sectionId === 'my-roadmaps') {
-        assert.match(detail.textContentDeep, /read-only/);
-        assert.equal(detail.querySelectorAll('input,select,textarea').length, 0);
+        assert.match(detail.textContentDeep, /Milestone progress/);
+        assert.equal(detail.querySelectorAll('input').length, 1);
+        assert.equal(detail.querySelectorAll('input')[0].checked, false);
       }
     });
   }
+});
+
+test('historical roadmap milestone progress is saved independently per record', async () => {
+  const records = recordsFixture();
+  records.push({
+    ...structuredClone(records[2]),
+    id: 'roadmap-2',
+    title: 'Roadmap: Backend',
+    createdAt: '2026-03-04T10:00:00.000Z',
+    milestoneProgress: { '0-0': true }
+  });
+  const app = setup({ records, hash: '#journey' });
+  await flush();
+  const roadmapList = app.section('my-roadmaps').querySelector('.journey-record-list');
+  const openButtons = roadmapList.querySelectorAll('button')
+    .filter((button) => button.textContent === 'Open');
+
+  await openButtons[0].click();
+  await flush();
+  const latestCheckbox = app.section('my-roadmaps').querySelector('.journey-record-detail').querySelector('input');
+  assert.equal(latestCheckbox.checked, true);
+  latestCheckbox.checked = false;
+  await latestCheckbox.change();
+  await flush();
+
+  assert.deepEqual(app.recordsById.get('roadmap-2').milestoneProgress, { '0-0': false });
+  assert.deepEqual(app.recordsById.get('roadmap-1').milestoneProgress, {});
+  assert.ok(app.calls.some((call) =>
+    call[0] === 'updateRoadmapMilestone' && call[1] === 'roadmap-2' && call[2] === '0-0' && call[3] === false));
+
+  await openButtons[1].click();
+  await flush();
+  const earlierCheckbox = app.section('my-roadmaps').querySelector('.journey-record-detail').querySelector('input');
+  assert.equal(earlierCheckbox.checked, false);
+  earlierCheckbox.checked = true;
+  await earlierCheckbox.change();
+  await flush();
+  assert.deepEqual(app.recordsById.get('roadmap-1').milestoneProgress, { '0-0': true });
+  assert.deepEqual(app.recordsById.get('roadmap-2').milestoneProgress, { '0-0': false });
+});
+
+test('failed historical milestone update restores the checkbox and reports the error', async () => {
+  const app = setup({ records: recordsFixture(), failUpdate: true, hash: '#journey' });
+  await flush();
+  await app.findButton('my-roadmaps', 'Open').click();
+  await flush();
+  const checkbox = app.section('my-roadmaps').querySelector('.journey-record-detail').querySelector('input');
+  checkbox.checked = true;
+  await checkbox.change();
+  await flush();
+  assert.equal(checkbox.checked, false);
+  assert.equal(checkbox.disabled, false);
+  const status = app.section('my-roadmaps').querySelector('.journey-section-status');
+  assert.match(status.textContent, /Could not save milestone progress/);
+  assert.equal(status.attributes.role, 'alert');
+});
+
+test('a missing saved roadmap is reported when milestone progress cannot be saved', async () => {
+  const app = setup({ records: recordsFixture(), hash: '#journey' });
+  await flush();
+  await app.findButton('my-roadmaps', 'Open').click();
+  await flush();
+  const checkbox = app.section('my-roadmaps').querySelector('.journey-record-detail').querySelector('input');
+  app.recordsById.delete('roadmap-1');
+  checkbox.checked = true;
+  await checkbox.change();
+  await flush();
+  assert.equal(checkbox.checked, false);
+  const status = app.section('my-roadmaps').querySelector('.journey-section-status');
+  assert.match(status.textContent, /could not be found/);
+  assert.equal(status.attributes.role, 'alert');
 });
 
 test('deletes only the confirmed record and refreshes the relevant lists', async () => {

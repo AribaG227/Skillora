@@ -59,4 +59,7 @@ footer{background:var(--co);color:var(--tn);text-align:center;padding:34px 20px;
 .journey-record-detail dt{align-self:start}
 .journey-record-detail ul{padding-left:22px}
 .journey-record-detail [hidden]{display:none}
+.journey-milestone-stage{font:600 15px Inter,system-ui,sans-serif;color:var(--br);margin:14px 0 4px}
+.journey-milestone{display:flex;align-items:flex-start;gap:8px;margin:6px 0;color:var(--tx);font-weight:400}
+.journey-milestone input{width:auto;margin:5px 0 0;padding:0;border:0;border-radius:0;background:transparent;accent-color:var(--ch);flex:none}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}

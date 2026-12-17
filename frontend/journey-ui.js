@@ -62,7 +62,61 @@
     appendValue(container, value);
   }
 
-  function renderDetails(container, record, onBack) {
+  async function updateRoadmapMilestone(root, record, milestoneId, completed, checkbox, token) {
+    const status = root.querySelector('#my-roadmaps').querySelector('.journey-section-status');
+    const previousValue = !completed;
+    checkbox.disabled = true;
+    status.textContent = 'Saving milestone progress…';
+    status.setAttribute('role', 'status');
+    try {
+      const updated = await JourneyStore.updateRoadmapMilestone(record.id, milestoneId, completed);
+      if (!isCurrent(root, token)) return;
+      if (!updated) {
+        checkbox.checked = previousValue;
+        status.textContent = 'This saved roadmap could not be found. Refresh the list to check again.';
+        status.setAttribute('role', 'alert');
+        return;
+      }
+      record.milestoneProgress = updated.milestoneProgress;
+      status.textContent = 'Milestone progress saved.';
+    } catch (error) {
+      if (!isCurrent(root, token)) return;
+      checkbox.checked = previousValue;
+      status.textContent = 'Could not save milestone progress. Please try again.';
+      status.setAttribute('role', 'alert');
+    } finally {
+      if (isCurrent(root, token)) checkbox.disabled = false;
+    }
+  }
+
+  function addRoadmapMilestones(container, root, record, token) {
+    container.append(node('h4', '', 'Milestone progress'));
+    const stages = record.roadmap && Array.isArray(record.roadmap.stages) ? record.roadmap.stages : [];
+    let milestoneCount = 0;
+    stages.forEach((stage, stageIndex) => {
+      if (!stage || !Array.isArray(stage.milestones)) return;
+      if (typeof stage.name === 'string' && stage.name) {
+        container.append(node('h5', 'journey-milestone-stage', stage.name));
+      }
+      stage.milestones.forEach((milestone, milestoneIndex) => {
+        const milestoneId = `${stageIndex}-${milestoneIndex}`;
+        const label = node('label', 'journey-milestone');
+        const checkbox = node('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(record.milestoneProgress && record.milestoneProgress[milestoneId]);
+        checkbox.addEventListener('change', () => {
+          updateRoadmapMilestone(root, record, milestoneId, checkbox.checked, checkbox, token);
+        });
+        label.append(checkbox);
+        label.append(node('span', '', typeof milestone === 'string' ? milestone : String(milestone ?? '')));
+        container.append(label);
+        milestoneCount += 1;
+      });
+    });
+    if (!milestoneCount) container.append(node('p', 'mu', 'No milestones are available for this roadmap.'));
+  }
+
+  function renderDetails(container, record, onBack, root, token) {
     container.replaceChildren();
     container.append(node('h3', '', record.title || 'Saved record'));
     container.append(node('p', 'mu', `Created ${formatDate(record.createdAt)}`));
@@ -74,7 +128,7 @@
     } else if (record.type === 'learning-roadmap') {
       addDetails(container, 'Request', record.request);
       addDetails(container, 'Roadmap', record.roadmap);
-      container.append(node('p', 'mu', 'Historical roadmap progress is read-only in this view.'));
+      addRoadmapMilestones(container, root, record, token);
     }
     const back = node('button', 'btn o sm', 'Back to list');
     back.type = 'button';
@@ -138,7 +192,7 @@
       renderDetails(detail, record, () => {
         detail.hidden = true;
         status.textContent = 'Record details closed.';
-      });
+      }, root, token);
       status.textContent = '';
     } catch (error) {
       if (!isCurrent(root, token)) return;

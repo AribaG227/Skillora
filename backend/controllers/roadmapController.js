@@ -10,7 +10,7 @@ exports.generate = handle(async (req, res) => {
   const data = await svc.generateJSON({
     instructions: prompts.roadmap,
     input: 'Student data only:\n' + JSON.stringify(value),
-    normalize: normalizeRoadmap, maxTokens: 4000
+    normalize: normalizeRoadmap, maxTokens: 4000, signal: res.locals && res.locals.signal
   });
   res.json({ ok: true, data });
 });

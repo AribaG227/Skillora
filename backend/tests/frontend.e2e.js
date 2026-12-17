@@ -1,6 +1,8 @@
 // Frontend + real backend controllers wired together. Only Adaption itself is faked.
 // Run: node tests/frontend.e2e.js
 const vm = require('vm'), fs = require('fs'), path = require('path');
+const { indexedDB } = require('fake-indexeddb');
+const { webcrypto } = require('node:crypto');
 process.env.ADAPTION_API_KEY = 'fake-key-for-tests-only';
 const career = require('../controllers/careerController'), resume = require('../controllers/resumeController'), roadmap = require('../controllers/roadmapController');
 const fe = path.join(__dirname, '..', '..', 'frontend');
@@ -23,6 +25,8 @@ const els = {}, store = {}, groups = {};
 const E = (s) => (els[s] = els[s] || { value: '', checked: false, innerHTML: '', textContent: '', disabled: false, scrollIntoView() {}, focus() {} });
 let hash = '';
 const sandbox = {
+ indexedDB,
+  crypto: webcrypto,
   console, setTimeout, clearTimeout, AbortController, URL, Promise, JSON,
   document: { querySelector: (s) => E(s), querySelectorAll: (s) => { const m = /name="(\w+)"/.exec(s); return m && groups[m[1]] ? groups[m[1]] : []; }, createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:x' }) },
   localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => (store[k] = v) },
@@ -40,6 +44,7 @@ const sandbox = {
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(fe, 'script.js'), 'utf8'), sandbox, { filename: 'script.js' });
+vm.runInContext(fs.readFileSync(path.join(fe, 'journey-store.js'), 'utf8'), sandbox, { filename: 'journey-store.js' });
 vm.runInContext(fs.readFileSync(path.join(fe, 'ai.js'), 'utf8'), sandbox, { filename: 'ai.js' }); // throws on duplicate declarations
 const run = (c) => vm.runInContext(c, sandbox);
 

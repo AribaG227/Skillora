@@ -115,6 +115,20 @@
       return { status: 'conflict', id: record.id, message: `A different Journey record already uses ${record.id}.` };
     }
 
+    // Content already saved by the app itself must not be imported a second time.
+    if (typeof store.listRecords === 'function') {
+      let sameType;
+      try {
+        sameType = await store.listRecords({ type: record.type });
+      } catch (error) {
+        return { status: 'failed', message: 'Could not check existing Journey records.', error };
+      }
+      const alreadySaved = sameType.some((item) => !LEGACY_RECORD_IDS.has(item.id) &&
+        (record.type === 'career-plan' ? ['profile', 'result'] : ['roadmap'])
+          .every((field) => sameValue(item[field], record[field])));
+      if (alreadySaved) return { status: 'skipped', id: record.id };
+    }
+
     let importedAt;
     try {
       importedAt = new Date(now()).toISOString();
@@ -208,7 +222,7 @@
       if (outcome.status === 'failed' || outcome.status === 'conflict') {
         return { ...outcome, completedRecordIds: outcomes.map((item) => item.id) };
       }
-      outcomes.push(outcome);
+      if (outcome.status !== 'skipped') outcomes.push(outcome);
     }
 
     let latestRaw;

@@ -1,70 +1,257 @@
 (function () {
   const sections = [
-    {
-      id: 'resume-vault',
-      title: 'Resume Vault',
-      description: 'A home for your previous successful AI resume analyses.'
-    },
-    {
-      id: 'ai-insights',
-      title: 'AI Insights',
-      description: 'A home for insights and feedback from your AI Career Assistant.'
-    },
-    {
-      id: 'my-roadmaps',
-      title: 'My Roadmaps',
-      description: 'A home for your saved AI-generated learning roadmaps.'
-    },
-    {
-      id: 'career-plans',
-      title: 'Career Plans',
-      description: 'A home for your saved career plans and profile details.'
-    }
+    { id: 'resume-vault', title: 'Resume Vault', type: 'resume-analysis' },
+    { id: 'ai-insights', title: 'AI Insights', type: 'career-plan' },
+    { id: 'my-roadmaps', title: 'My Roadmaps', type: 'learning-roadmap' },
+    { id: 'career-plans', title: 'Career Plans', type: 'career-plan' }
   ];
+  let loadToken = 0;
 
-  R.journey = () => sec('s', `<p class="ey">Your history</p><h1>My Journey</h1>
-<p class="lead">Keep your resume feedback, career insights, roadmaps and plans together.</p>`) +
-    sec('', `<p id="journey-load-status" class="journey-status" role="status">Loading your Journey history…</p>
-<div class="journey-grid">${sections.map((section) => `<section class="journey-card" aria-labelledby="${section.id}-title">
-<h2 id="${section.id}-title">${section.title}</h2><p class="mu">${section.description}</p>
-<p id="${section.id}-status" class="journey-status" role="status">Loading…</p>
-</section>`).join('')}</div>`);
+  const isCurrent = (root, token) =>
+    token === loadToken && location.hash === '#journey' &&
+    document.querySelector('#journey-content') === root;
 
-  PS.journey = async () => {
-    const status = document.querySelector('#journey-load-status');
-    const sectionStatuses = sections.map((section) => document.querySelector(`#${section.id}-status`));
-    const showError = () => {
-      if (status) {
-        status.textContent = 'Journey history could not be loaded. Please try again later.';
+  function node(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  }
+
+  function sectionId(type) {
+    if (type === 'career-plan') return 'career-plans';
+    return sections.find((section) => section.type === type).id;
+  }
+
+  function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString();
+  }
+
+  function appendValue(container, value, depth = 0) {
+    if (depth > 8) {
+      container.append(node('p', '', '[Nested content omitted]'));
+      return;
+    }
+    if (value === null || typeof value !== 'object') {
+      container.append(node('p', '', value == null ? '' : String(value)));
+      return;
+    }
+    if (Array.isArray(value)) {
+      const list = node('ul');
+      value.forEach((item) => {
+        const entry = node('li');
+        appendValue(entry, item, depth + 1);
+        list.append(entry);
+      });
+      container.append(list);
+      return;
+    }
+    const list = node('dl');
+    Object.entries(value).forEach(([key, item]) => {
+      list.append(node('dt', '', key));
+      const entry = node('dd');
+      appendValue(entry, item, depth + 1);
+      list.append(entry);
+    });
+    container.append(list);
+  }
+
+  function addDetails(container, title, value) {
+    container.append(node('h4', '', title));
+    appendValue(container, value);
+  }
+
+  function renderDetails(container, record, onBack) {
+    container.replaceChildren();
+    container.append(node('h3', '', record.title || 'Saved record'));
+    container.append(node('p', 'mu', `Created ${formatDate(record.createdAt)}`));
+    if (record.type === 'resume-analysis') {
+      addDetails(container, 'AI feedback', record.feedback);
+    } else if (record.type === 'career-plan') {
+      addDetails(container, 'Profile', record.profile);
+      addDetails(container, 'AI result', record.result);
+    } else if (record.type === 'learning-roadmap') {
+      addDetails(container, 'Request', record.request);
+      addDetails(container, 'Roadmap', record.roadmap);
+      container.append(node('p', 'mu', 'Historical roadmap progress is read-only in this view.'));
+    }
+    const back = node('button', 'btn o sm', 'Back to list');
+    back.type = 'button';
+    back.addEventListener('click', onBack);
+    container.append(back);
+    container.hidden = false;
+  }
+
+  function renderRecordList(root, type, records, token) {
+    const section = root.querySelector(`#${sectionId(type)}`);
+    const list = section.querySelector('.journey-record-list');
+    const detail = section.querySelector('.journey-record-detail');
+    const status = section.querySelector('.journey-section-status');
+    list.replaceChildren();
+    detail.replaceChildren();
+    detail.hidden = true;
+    if (!records.length) {
+      status.textContent = 'No saved records yet.';
+      status.setAttribute('role', 'status');
+      return;
+    }
+    status.textContent = `${records.length} saved record${records.length === 1 ? '' : 's'}.`;
+    status.setAttribute('role', 'status');
+    records.forEach((record) => {
+      const item = node('article', 'journey-record');
+      const title = record.type === 'resume-analysis'
+        ? (record.sourceLabel || 'Resume analysis')
+        : (record.title || 'Saved record');
+      item.append(node('h3', '', title));
+      item.append(node('p', 'mu', `Created ${formatDate(record.createdAt)}`));
+      if (record.type === 'resume-analysis' && record.sourceLabel) {
+        item.append(node('p', '', `Source: ${record.sourceLabel}`));
+      }
+
+      const actions = node('div', 'journey-record-actions');
+      const open = node('button', 'btn o sm', 'Open');
+      open.type = 'button';
+      open.addEventListener('click', () => openRecord(root, detail, record.id, token));
+      actions.append(open);
+      const remove = node('button', 'lk', 'Delete');
+      remove.type = 'button';
+      remove.addEventListener('click', () => deleteRecord(root, type, record, token));
+      actions.append(remove);
+      item.append(actions);
+      list.append(item);
+    });
+  }
+
+  async function openRecord(root, detail, id, token) {
+    const status = detail.parentElement.querySelector('.journey-section-status');
+    status.textContent = 'Loading saved record…';
+    status.setAttribute('role', 'status');
+    try {
+      const record = await JourneyStore.getRecord(id);
+      if (!isCurrent(root, token)) return;
+      if (!record) {
+        status.textContent = 'This saved record could not be found. Refresh the list to check again.';
+        status.setAttribute('role', 'alert');
+        return;
+      }
+      renderDetails(detail, record, () => {
+        detail.hidden = true;
+        status.textContent = 'Record details closed.';
+      });
+      status.textContent = '';
+    } catch (error) {
+      if (!isCurrent(root, token)) return;
+      status.textContent = 'Could not open this saved record. Please try again.';
+      status.setAttribute('role', 'alert');
+    }
+  }
+
+  async function deleteRecord(root, type, record, token) {
+    const label = record.sourceLabel || record.title || 'this saved record';
+    if (typeof confirm !== 'function' ||
+        !confirm(`Delete "${label}"? This cannot be undone.`)) return;
+    const section = root.querySelector(`#${sectionId(type)}`);
+    const status = section.querySelector('.journey-section-status');
+    status.textContent = 'Deleting saved record…';
+    status.setAttribute('role', 'status');
+    try {
+      const deleted = await JourneyStore.deleteRecord(record.id);
+      if (!isCurrent(root, token)) return;
+      await loadSection(root, type, token, status);
+      if (!deleted && isCurrent(root, token)) {
+        status.textContent = 'This saved record was not found. The list has been refreshed.';
         status.setAttribute('role', 'alert');
       }
-      sectionStatuses.forEach((element) => {
-        if (element) {
-          element.textContent = 'Unable to load saved history.';
-          element.setAttribute('role', 'alert');
-        }
-      });
-    };
-
-    try {
-      if (typeof JourneyStore === 'undefined' || typeof JourneyStore.listRecords !== 'function') {
-        throw new Error('Journey storage is unavailable.');
-      }
-      const records = await JourneyStore.listRecords();
-      if (!Array.isArray(records)) throw new Error('Journey storage returned invalid data.');
-
-      if (status) {
-        status.textContent = records.length
-          ? 'Journey history is available. Record browsing will be added in a later phase.'
-          : 'No Journey records have been saved yet.';
-      }
-      sectionStatuses.forEach((element) => {
-        if (element) element.textContent = 'Saved records will appear here.';
-      });
     } catch (error) {
-      showError();
+      if (!isCurrent(root, token)) return;
+      status.textContent = 'Could not delete this saved record. Please try again.';
+      status.setAttribute('role', 'alert');
     }
+  }
+
+  async function loadSection(root, type, token, status) {
+    try {
+      const records = await JourneyStore.listRecords({ type });
+      if (!isCurrent(root, token)) return;
+      renderRecordList(root, type, records, token);
+      if (type === 'career-plan') renderInsights(root, records, token);
+    } catch (error) {
+      if (!isCurrent(root, token)) return;
+      status.textContent = 'Could not load saved history. Please try again.';
+      status.setAttribute('role', 'alert');
+      if (type === 'career-plan') {
+        const insightStatus = root.querySelector('#ai-insights').querySelector('.journey-section-status');
+        insightStatus.textContent = 'Could not load career-plan insights. Please try again.';
+        insightStatus.setAttribute('role', 'alert');
+      }
+    }
+  }
+
+  function renderInsights(root, records, token) {
+    const section = root.querySelector('#ai-insights');
+    const list = section.querySelector('.journey-record-list');
+    list.replaceChildren();
+    const status = section.querySelector('.journey-section-status');
+    if (!records.length) {
+      status.textContent = 'No career-plan insights yet.';
+      status.setAttribute('role', 'status');
+      return;
+    }
+    status.textContent = `${records.length} insight${records.length === 1 ? '' : 's'} from saved career plans.`;
+    status.setAttribute('role', 'status');
+    records.forEach((record) => {
+      const card = node('article', 'journey-record');
+      card.append(node('h3', '', record.title || 'Career plan insight'));
+      card.append(node('p', 'mu', `Created ${formatDate(record.createdAt)}`));
+      const missing = record.result && record.result.skillGap && record.result.skillGap.missingSkills;
+      const skills = Array.isArray(missing)
+        ? missing.map((item) => item && item.skill).filter((skill) => typeof skill === 'string').join(', ')
+        : '';
+      card.append(node('p', '', skills ? `Skills to develop: ${skills}` : 'No missing skills were listed in this career plan.'));
+      const view = node('button', 'btn o sm', 'View Career Plan');
+      view.type = 'button';
+      view.addEventListener('click', () => {
+        const careerSection = root.querySelector('#career-plans');
+        openRecord(root, careerSection.querySelector('.journey-record-detail'), record.id, token);
+      });
+      card.append(view);
+      list.append(card);
+    });
+  }
+
+  function sectionMarkup(section) {
+    return `<section class="journey-card" id="${section.id}" aria-labelledby="${section.id}-title">
+<h2 id="${section.id}-title">${section.title}</h2>
+<p class="journey-section-status journey-status" role="status">Loading saved history…</p>
+<div class="journey-record-list"></div>
+<div class="journey-record-detail" hidden></div>
+</section>`;
+  }
+
+  R.journey = () => sec('s', `<p class="ey">Your history</p><h1>My Journey</h1>
+<p class="lead">Review your saved resume feedback, career insights, roadmaps and plans.</p>`) +
+    sec('', `<div id="journey-content" class="journey-grid">${sections.map(sectionMarkup).join('')}</div>`);
+
+  PS.journey = () => {
+    const root = document.querySelector('#journey-content');
+    const token = ++loadToken;
+    if (!root) return;
+    if (typeof JourneyStore === 'undefined' || typeof JourneyStore.listRecords !== 'function') {
+      root.querySelectorAll('.journey-section-status').forEach((status) => {
+        status.textContent = 'Journey storage is unavailable.';
+        status.setAttribute('role', 'alert');
+      });
+      return;
+    }
+    ['resume-analysis', 'career-plan', 'learning-roadmap'].forEach((type) => {
+      const status = root.querySelector(`#${sectionId(type)}`).querySelector('.journey-section-status');
+      loadSection(root, type, token, status);
+    });
   };
 
+  addEventListener('hashchange', () => {
+    if (location.hash !== '#journey') loadToken += 1;
+  });
   if (location.hash === '#journey') go();
 })();

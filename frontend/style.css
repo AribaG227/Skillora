@@ -51,4 +51,12 @@ footer{background:var(--co);color:var(--tn);text-align:center;padding:34px 20px;
 .journey-card p{margin:8px 0}
 .journey-status{min-height:1.65em;color:var(--mo)}
 .journey-status[role="alert"]{color:#8a2a1a}
+.journey-record{padding:16px 0;border-top:1px solid var(--tn);overflow-wrap:anywhere}
+.journey-record h3{margin:0 0 6px}
+.journey-record-actions{display:flex;align-items:center;gap:16px;margin-top:12px}
+.journey-record-detail{margin-top:16px;padding:16px;background:var(--sa);border-radius:4px;overflow-wrap:anywhere}
+.journey-record-detail dl{display:grid;grid-template-columns:minmax(100px,.35fr) minmax(0,1fr);gap:4px 14px}
+.journey-record-detail dt{align-self:start}
+.journey-record-detail ul{padding-left:22px}
+.journey-record-detail [hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}

@@ -22,7 +22,7 @@ const busy = (m) => `<div class="aibusy"><span class="spin"></span><p>${m}</p></
 const aerr = (m) => `<div class="aierr"><b>Something went wrong.</b><p>${esc(m)}</p></div>`;
 async function saveJourneyRecord(record, outputSelector) {
   try {
-    await JourneyStore.createRecord(record);
+    return await JourneyStore.createRecord(record);
   } catch (error) {
     console.warn('Could not save the successful AI result to My Journey.', error);
     const output = $(outputSelector);
@@ -31,6 +31,9 @@ async function saveJourneyRecord(record, outputSelector) {
     }
   }
 }
+const journeyProgress = typeof JourneyProgress === 'undefined' || typeof JourneyStore === 'undefined' ? null
+  : JourneyProgress.create({ store: JourneyStore, getLearn: () => S.aiR, saveLearn: sv, ready: () => window.SkilloraJourneyMigrationPromise });
+globalThis.journeyProgress = journeyProgress;
 const val = (id) => { const e = $('#' + id); return e ? e.value : ''; };
 const checked = (n) => [...document.querySelectorAll(`input[name="${n}"]:checked`)].map((e) => e.value);
 
@@ -116,12 +119,36 @@ function aiRoadHTML() {
 <div class="bt"><button class="btn" id="rgo" onclick="aiRoad()">Generate AI roadmap</button></div><div id="rout">`;
   if (!a) return form + '</div>';
   const keys = aiKeys(a.data), done = keys.filter((k) => a.done[k]).length, pct = keys.length ? Math.round((done / keys.length) * 100) : 0;
-  return form + `<div style="margin-top:24px"><div class="bar"><i style="width:${pct}%"></i></div><p>${done}/${keys.length} milestones completed (${pct}%)</p><p>${esc(a.data.summary)}</p>
+  return form + `<div style="margin-top:24px"><div class="bar"><i style="width:${pct}%"></i></div><p id="rcount">${done}/${keys.length} milestones completed (${pct}%)</p><div id="rconf"></div><p>${esc(a.data.summary)}</p>
 <div class="tl">${a.data.stages.map((s, i) => `<div><h3>${esc(s.name)} ${s.duration ? ch(s.duration) : ''}</h3><p><b>Skills:</b> ${esc(s.skills.join(', ') || '-')}</p><p><b>Topics:</b> ${esc(s.topics.join(' → ') || '-')}</p><p><b>Projects:</b> ${esc(s.projects.join('; ') || '-')}</p>
-${s.milestones.map((m, j) => `<label class="ck" style="display:block"><input type="checkbox" ${a.done[i + '-' + j] ? 'checked' : ''} onchange="aiMs('${i}-${j}',this.checked)"> ${esc(m)}</label>`).join('')}<p class="mu">${esc(s.outcomes.join(' '))}</p></div>`).join('')}</div>
+${s.milestones.map((m, j) => `<label class="ck" style="display:block"><input type="checkbox" data-ms="${i}-${j}" ${a.done[i + '-' + j] ? 'checked' : ''} onchange="aiMs('${i}-${j}',this.checked)"> ${esc(m)}</label>`).join('')}<p class="mu">${esc(s.outcomes.join(' '))}</p></div>`).join('')}</div>
 <p class="mu">Roadmaps are AI-generated suggestions. Verify resources and timelines for yourself.</p></div></div>`;
 }
-const aiMs = (k, v) => { S.aiR.done[k] = v; sv(); go(); };
+const aiMs = (k, v) => {
+  const state = S.aiR;
+  state.done[k] = v; sv();
+  if (journeyProgress && state.recordId) {
+    journeyProgress.set(state.recordId, k, v).catch(() => { state.unsynced = { ...state.unsynced, [k]: v }; sv(); });
+  }
+  go();
+};
+// Brings the Learn checkboxes in line with My Journey without re-rendering the page.
+async function refreshLearn() {
+  if (!journeyProgress || !S.aiR) return;
+  let result;
+  try { result = await journeyProgress.sync(); } catch (e) { console.warn('Could not sync roadmap progress.', e); return; }
+  const box = $('#rconf');
+  if (!box || !S.aiR) return;
+  document.querySelectorAll('#rout input[data-ms]').forEach((c) => { c.checked = Boolean(S.aiR.done[c.dataset.ms]); });
+  const keys = aiKeys(S.aiR.data), done = keys.filter((k) => S.aiR.done[k]).length, pct = keys.length ? Math.round((done / keys.length) * 100) : 0;
+  $('#rout .bar i').style.width = pct + '%';
+  $('#rcount').textContent = `${done}/${keys.length} milestones completed (${pct}%)`;
+  const mine = result.conflicts.filter((c) => c.id === S.aiR.recordId);
+  box.replaceChildren(...(mine.length ? [JourneyProgress.notice(mine, async (value) => {
+    await journeyProgress.resolve(mine, value); go();
+  })] : []));
+}
+PS.learn = refreshLearn;
 async function aiRoad() {
   const o = $('#rout'), b = $('#rgo');
   const f = { target: val('rt'), skills: val('rs2'), hours: val('rh'), level: val('rl') };
@@ -131,8 +158,14 @@ async function aiRoad() {
   try {
     const request = { targetCareer: f.target, currentSkills: f.skills, level: f.level, hoursPerWeek: Number(f.hours) };
     const d = await aiPost('/api/roadmap/generate', request);
-    S.aiR = { data: d, done: {} }; sv(); go();
-    void saveJourneyRecord({ type: 'learning-roadmap', request, roadmap: d, milestoneProgress: {} }, '#rout');
+    const state = { data: d, done: {} };
+    if (journeyProgress) journeyProgress.saving(state, true);
+    S.aiR = state; sv(); go();
+    void saveJourneyRecord({ type: 'learning-roadmap', request, roadmap: d, milestoneProgress: {} }, '#rout').then((record) => {
+      if (journeyProgress) journeyProgress.saving(state, false);
+      state.recordId = record ? record.id : ''; // '' = not saved: stays local only
+      if (S.aiR === state) { sv(); return refreshLearn(); }
+    });
   } catch (e) { o.innerHTML = aerr(e.message); }
   finally { b.disabled = false; }
 }

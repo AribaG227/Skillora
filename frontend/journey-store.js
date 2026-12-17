@@ -206,6 +206,34 @@
       });
     }
 
+    // Reads a roadmap and its sync state, and writes both in one transaction.
+    function syncRoadmapProgress(id, compute) {
+      if (typeof id !== 'string' || !id) return Promise.reject(new TypeError('Journey record ID is required.'));
+      const key = `progress-sync:${id}`;
+      return transact([RECORDS, METADATA], 'readwrite', (tx, setResult) => {
+        const records = tx.objectStore(RECORDS);
+        const metadata = tx.objectStore(METADATA);
+        const request = records.get(id);
+        request.onsuccess = () => {
+          let record = request.result;
+          if (!record || record.type !== 'learning-roadmap') {
+            setResult(null);
+            return;
+          }
+          const stored = metadata.get(key);
+          stored.onsuccess = () => {
+            const outcome = compute(record, stored.result && stored.result.value);
+            if (outcome.progress) {
+              record = { ...record, milestoneProgress: outcome.progress, updatedAt: new Date().toISOString() };
+              records.put(record);
+            }
+            metadata.put({ key, value: outcome.meta });
+            setResult({ record, meta: outcome.meta });
+          };
+        };
+      });
+    }
+
     function deleteRecord(id) {
       if (typeof id !== 'string' || !id) return Promise.reject(new TypeError('Journey record ID is required.'));
       return transact(RECORDS, 'readwrite', (tx, setResult) => {
@@ -250,6 +278,7 @@
       getRecord,
       listRecords,
       updateRoadmapMilestone,
+      syncRoadmapProgress,
       deleteRecord,
       getMetadata,
       setMetadata,

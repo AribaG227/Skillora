@@ -6,6 +6,13 @@
     { id: 'career-plans', title: 'Career Plans', type: 'career-plan' }
   ];
   let loadToken = 0;
+  const progress = () => globalThis.journeyProgress || null;
+
+  // Sync problems must never stop saved history from loading.
+  const none = { conflicts: [], hidden: new Set() };
+  async function synced() {
+    try { return await progress().sync(); } catch (error) { console.warn('Could not sync roadmap progress.', error); return none; }
+  }
 
   const isCurrent = (root, token) =>
     token === loadToken && location.hash === '#journey' &&
@@ -69,7 +76,9 @@
     status.textContent = 'Saving milestone progress…';
     status.setAttribute('role', 'status');
     try {
-      const updated = await JourneyStore.updateRoadmapMilestone(record.id, milestoneId, completed);
+      const updated = progress()
+        ? await progress().set(record.id, milestoneId, completed)
+        : await JourneyStore.updateRoadmapMilestone(record.id, milestoneId, completed);
       if (!isCurrent(root, token)) return;
       if (!updated) {
         checkbox.checked = previousValue;
@@ -89,7 +98,7 @@
     }
   }
 
-  function addRoadmapMilestones(container, root, record, token) {
+  function addRoadmapMilestones(container, root, record, token, pending) {
     container.append(node('h4', '', 'Milestone progress'));
     const stages = record.roadmap && Array.isArray(record.roadmap.stages) ? record.roadmap.stages : [];
     let milestoneCount = 0;
@@ -103,7 +112,7 @@
         const label = node('label', 'journey-milestone');
         const checkbox = node('input');
         checkbox.type = 'checkbox';
-        checkbox.checked = Boolean(record.milestoneProgress && record.milestoneProgress[milestoneId]);
+        checkbox.checked = !pending.has(milestoneId) && Boolean(record.milestoneProgress && record.milestoneProgress[milestoneId]);
         checkbox.addEventListener('change', () => {
           updateRoadmapMilestone(root, record, milestoneId, checkbox.checked, checkbox, token);
         });
@@ -116,7 +125,7 @@
     if (!milestoneCount) container.append(node('p', 'mu', 'No milestones are available for this roadmap.'));
   }
 
-  function renderDetails(container, record, onBack, root, token) {
+  function renderDetails(container, record, onBack, root, token, pending) {
     container.replaceChildren();
     container.append(node('h3', '', record.title || 'Saved record'));
     container.append(node('p', 'mu', `Created ${formatDate(record.createdAt)}`));
@@ -128,7 +137,7 @@
     } else if (record.type === 'learning-roadmap') {
       addDetails(container, 'Request', record.request);
       addDetails(container, 'Roadmap', record.roadmap);
-      addRoadmapMilestones(container, root, record, token);
+      addRoadmapMilestones(container, root, record, token, pending);
     }
     const back = node('button', 'btn o sm', 'Back to list');
     back.type = 'button';
@@ -182,6 +191,7 @@
     status.textContent = 'Loading saved record…';
     status.setAttribute('role', 'status');
     try {
+      const { conflicts } = progress() ? await synced() : none;
       const record = await JourneyStore.getRecord(id);
       if (!isCurrent(root, token)) return;
       if (!record) {
@@ -192,7 +202,7 @@
       renderDetails(detail, record, () => {
         detail.hidden = true;
         status.textContent = 'Record details closed.';
-      }, root, token);
+      }, root, token, new Set(conflicts.filter((c) => c.id === id).map((c) => c.key)));
       status.textContent = '';
     } catch (error) {
       if (!isCurrent(root, token)) return;
@@ -226,9 +236,17 @@
 
   async function loadSection(root, type, token, status) {
     try {
-      const records = await JourneyStore.listRecords({ type });
+      const { conflicts, hidden } = progress() ? await synced() : none;
+      const records = (await JourneyStore.listRecords({ type })).filter((record) => !hidden.has(record.id));
       if (!isCurrent(root, token)) return;
       renderRecordList(root, type, records, token);
+      if (type === 'learning-roadmap' && conflicts.length) {
+        root.querySelector(`#${sectionId(type)}`).querySelector('.journey-record-list').prepend(
+          JourneyProgress.notice(conflicts, async (value) => {
+            await progress().resolve(conflicts, value);
+            await loadSection(root, type, token, status);
+          }));
+      }
       if (type === 'career-plan') renderInsights(root, records, token);
     } catch (error) {
       if (!isCurrent(root, token)) return;

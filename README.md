@@ -83,9 +83,12 @@ Before deploying run `node scripts/security-check.js`. If a key was ever pasted 
 ## Tests
 ```bash
 cd backend
-npm test                      # 17 offline unit tests (Adaption is faked)
+npm test                      # offline backend tests (Adaption is faked)
 node tests/frontend.e2e.js    # frontend + real controllers, Adaption faked
 node ../scripts/security-check.js
+
+cd ../frontend                 # frontend tests (Node 18+, no browser needed)
+for f in tests/*.test.js; do node --test "$f"; done
 ```
 These tests do **not** call the real Adaption API. To test the real connection, start the backend with your key and run:
 ```bash
@@ -103,3 +106,6 @@ curl -X POST http://localhost:3001/api/roadmap/generate -H "Content-Type: applic
 - AI output is advice and may contain mistakes. It cannot guarantee jobs or ATS results.
 - The in-memory rate limiter resets on restart and is per server instance.
 - Job listings in MATCH are sample data, as labelled in the app.
+- Resume "Print / Save as PDF" opens the browser's print window (choose "Save as PDF"); it does not generate a file by itself, and the layout can differ slightly between browsers.
+- Form drafts (AI career form, roadmap form) are kept in this browser's storage so they survive page changes and reloads. Pasted resume text is kept in memory only and is lost on reload.
+- If browser storage is full or blocked, a banner explains it. Unreadable saved data is copied to a `sk.backup.<time>` key before anything can overwrite it.

@@ -21,11 +21,37 @@ async function aiPost(path, body) {
 const lst = (a) => (a && a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="mu">Nothing listed.</p>');
 const busy = (m) => `<div class="aibusy"><span class="spin"></span><p>${m}</p></div>`;
 const aerr = (m) => `<div class="aierr"><b>Something went wrong.</b><p>${esc(m)}</p></div>`;
+/* ---------- AI request state ----------
+   One record per feature (career, resume, road), kept in memory. A request keeps running when the user
+   changes page; its result is written to whatever is on screen when it finishes (never to a detached
+   element) and each page reads this state when it renders, so loading/success/error never disagree. */
+const AT = {};
+let atSeq = 0;
+const atGet = (k) => AT[k] || (AT[k] = { status: 'idle', id: 0, msg: '', html: '' });
+const AT_UI = { career: ['#aiout', '#aigo'], resume: ['#airs', '#airb'], road: ['#rout', '#rgo'] };
+function atPaint(k) {
+  const t = atGet(k), o = $(AT_UI[k][0]), b = $(AT_UI[k][1]);
+  if (b) b.disabled = t.status === 'loading';
+  if (!o) return;
+  if (t.status === 'loading') o.innerHTML = busy(t.msg); else if (t.html) o.innerHTML = t.html;
+}
+function atStart(k, msg) { // returns 0 when a request for this feature is already running
+  const t = atGet(k); if (t.status === 'loading') return 0;
+  t.id = ++atSeq; t.status = 'loading'; t.msg = msg; t.html = ''; atPaint(k); return t.id;
+}
+function atFinish(k, id, status, html) { // ignored if the request was reset or replaced meanwhile
+  const t = atGet(k); if (t.id !== id || t.status !== 'loading') return false;
+  t.status = status; t.html = html || ''; atPaint(k); return true;
+}
+function atReset(k) { const t = atGet(k); t.id = ++atSeq; t.status = 'idle'; t.html = ''; }
+const atView = (k, fallback) => { const t = atGet(k); return t.status === 'loading' ? busy(t.msg) : t.html || fallback; };
+const atOff = (k) => (atGet(k).status === 'loading' ? ' disabled' : '');
 async function saveJourneyRecord(record, outputSelector) {
   try {
     return await JourneyStore.createRecord(record);
   } catch (error) {
     console.warn('Could not save the successful AI result to My Journey.', error);
+    if (typeof Reliability !== 'undefined') Reliability.notices.fail('idb', error);
     const output = $(outputSelector);
     if (output) {
       output.innerHTML += '<div class="aierr journey-save-warning" role="status"><b>My Journey save failed.</b><p>Your AI result is still available.</p></div>';
@@ -55,25 +81,23 @@ function careerResult(d) {
 }
 
 R.ai = () => sec('s', `<p class="ey">Powered by Adaption</p><h1>Skillora AI Career Assistant</h1><p class="lead">Tell us about yourself. You get career paths, a skill-gap analysis, a roadmap and an action plan based only on what you enter. What you submit is sent to the Skillora server and Adaption AI, and results are saved in this browser.</p>`) +
-  sec('', `<div class="g2"><div id="aiform"><h3>About you</h3><div class="row"><label>Education level<select id="ed"><option value="">Select…</option><option>High school</option><option>Diploma</option><option>Undergraduate</option><option>Postgraduate</option><option>Graduate (working)</option></select></label>${fld('dg', 'Degree / stream', 'e.g. B.Tech Computer Science')}${fld('yr', 'Year of study', 'e.g. 2nd year')}</div>
+  sec('', `<div class="g2"><div id="aiform" data-draft="career" data-draft-persist><h3>About you</h3><div class="row"><label>Education level<select id="ed"><option value="">Select…</option><option>High school</option><option>Diploma</option><option>Undergraduate</option><option>Postgraduate</option><option>Graduate (working)</option></select></label>${fld('dg', 'Degree / stream', 'e.g. B.Tech Computer Science')}${fld('yr', 'Year of study', 'e.g. 2nd year')}</div>
 <h3>Interests</h3><div>${cb('int', INT)}</div>${fld('oi', 'Other interests')}
 <h3>Current skills</h3>${fld('ts', 'Programming languages & technical skills (comma separated)', 'Python, SQL, Excel')}<div>${cb('sk', SOFT)}</div>${fld('os', 'Other skills')}
 <h3>Career goals</h3><div class="row">${fld('cf', 'Desired career field')}${fld('pr', 'Preferred job roles')}</div>${fld('st', 'Short-term goals')}${fld('lt', 'Long-term goals')}
-<div class="bt"><button class="btn" id="aigo" onclick="aiCareer()">Generate my career plan</button></div></div>
-<div id="aiout">${S.aiC ? careerResult(S.aiC) : em('Your personalised plan will appear here.', 'Learn how Skillora works', '#home')}</div></div>`);
+<div class="bt"><button class="btn" id="aigo" onclick="aiCareer()"${atOff('career')}>Generate my career plan</button></div></div>
+<div id="aiout">${atView('career', S.aiC ? careerResult(S.aiC) : em('Your personalised plan will appear here.', 'Learn how Skillora works', '#home'))}</div></div>`);
 
 async function aiCareer() {
-  const o = $('#aiout'), b = $('#aigo');
   const body = { educationLevel: val('ed'), degree: val('dg'), year: val('yr'), interests: checked('int'), otherInterests: val('oi'), technicalSkills: val('ts'), softSkills: checked('sk'), otherSkills: val('os'), careerField: val('cf'), preferredRoles: val('pr'), shortTermGoals: val('st'), longTermGoals: val('lt') };
-  if (!body.educationLevel || !body.degree.trim()) { o.innerHTML = aerr('Please choose your education level and enter your degree or stream.'); return; }
-  b.disabled = true; o.innerHTML = busy('Skillora AI is building your plan. This can take up to a minute…');
+  if (!body.educationLevel || !body.degree.trim()) { const o = $('#aiout'); if (o) o.innerHTML = aerr('Please choose your education level and enter your degree or stream.'); return; }
+  const id = atStart('career', 'Skillora AI is building your plan. This can take up to a minute…'); if (!id) return;
   try {
     const d = await aiPost('/api/career/recommend', body);
-    S.aiC = d; S.aiCprofile = body; sv(); o.innerHTML = careerResult(d);
+    S.aiC = d; S.aiCprofile = body; sv();
+    atFinish('career', id, 'idle', careerResult(d));
     void saveJourneyRecord({ type: 'career-plan', profile: body, result: d }, '#aiout');
-  }
-  catch (e) { o.innerHTML = aerr(e.message); }
-  finally { b.disabled = false; }
+  } catch (e) { atFinish('career', id, 'error', aerr(e.message)); }
 }
 function aiToRoadmap() {
   const m = ((S.aiC && S.aiC.skillGap.missingSkills) || []).map((x) => x.skill);
@@ -85,7 +109,11 @@ function aiToRoadmap() {
 
 /* ---------- AI resume analysis (inside Match) ---------- */
 const _analyze = analyze;
-analyze = function (t, src, d) { RT = typeof t === 'string' ? t : ''; return _analyze(t, src, d); };
+analyze = function (t, src, d) {
+  RT = typeof t === 'string' ? t : '';
+  if (RT.trim().length >= 30) atReset('resume'); // new resume: an older AI answer no longer applies
+  return _analyze(t, src, d);
+};
 function resumeAI(r) {
   return `<h3>AI resume feedback</h3><p>${esc(r.overallFeedback)}</p><dl><dt>Strengths</dt><dd>${lst(r.strengths)}</dd><dt>Skills found</dt><dd>${r.skills.technical.concat(r.skills.soft).map((s) => ch(s)).join('') || '-'}</dd>
 <dt>Missing or weak sections</dt><dd>${r.weakSections.length ? lst(r.weakSections.map((w) => w.section + ': ' + w.issue)) : '<p class="mu">None flagged.</p>'}</dd><dt>Suggested improvements</dt><dd>${lst(r.improvements.map((w) => (w.section ? w.section + ': ' : '') + w.suggestion))}</dd>
@@ -97,27 +125,24 @@ async function aiResume() {
   if (!RT || RT.trim().length < 80) { o.innerHTML = aerr('No resume text is loaded yet. Upload or paste your resume above first.'); return; }
   if (!$('#aic').checked) { o.innerHTML = aerr('Please tick the consent box first. Your resume text is only sent when you agree.'); return; }
   const sourceLabel = S.ex && S.ex.src ? S.ex.src : '';
-  b.disabled = true; o.innerHTML = busy('Skillora AI is reading your resume…');
+  const text = RT, id = atStart('resume', 'Skillora AI is reading your resume…'); if (!id) return;
   try {
-    const feedback = await aiPost('/api/resume/analyze', { resumeText: RT });
-    o.innerHTML = resumeAI(feedback);
-    void saveJourneyRecord({ type: 'resume-analysis', sourceLabel, feedback }, '#airs');
-  }
-  catch (e) { o.innerHTML = aerr(e.message); }
-  finally { b.disabled = false; }
+    const feedback = await aiPost('/api/resume/analyze', { resumeText: text });
+    if (atFinish('resume', id, 'idle', resumeAI(feedback))) void saveJourneyRecord({ type: 'resume-analysis', sourceLabel, feedback }, '#airs');
+  } catch (e) { atFinish('resume', id, 'error', aerr(e.message)); }
 }
 const _match = R.match;
 R.match = () => _match() + sec('', `<h2>3. AI resume feedback <span class="ch sm">Adaption AI</span></h2><p class="mu">Get written feedback on your resume. The text is sent to the Skillora server and Adaption AI. The Skillora server does not save it and asks Adaption not to store the response; Adaption’s own data policy applies. The feedback is saved in this browser.</p>
 <label class="ck"><input type="checkbox" id="aic"> I agree to send my resume text to the Skillora server and Adaption AI for analysis.</label>
-<div class="bt"><button class="btn sm" id="airb" onclick="aiResume()">Analyze with AI</button></div><div id="airs">${RT ? '' : em('Upload, paste or pick a resume above to enable AI feedback.', 'Build a resume', '#craft')}</div>`);
+<div class="bt"><button class="btn sm" id="airb" onclick="aiResume()"${atOff('resume')}>Analyze with AI</button></div><div id="airs">${atView('resume', RT ? '' : em('Upload, paste or pick a resume above to enable AI feedback.', 'Build a resume', '#craft'))}</div>`);
 
 /* ---------- AI roadmap (inside Learn) ---------- */
 const aiKeys = (r) => r.stages.flatMap((s, i) => s.milestones.map((m, j) => i + '-' + j));
 function aiRoadHTML() {
   const a = S.aiR, f = S.aiRF || {};
-  const form = `<div class="row">${fld('rt', 'Target career', 'e.g. Data Analyst').replace('<input', `<input value="${esc(f.target || '')}"`)}${fld('rs2', 'Current skills (comma separated)').replace('<input', `<input value="${esc(f.skills || '')}"`)}</div>
+  const form = `<div data-draft="road" data-draft-persist><div class="row">${fld('rt', 'Target career', 'e.g. Data Analyst').replace('<input', `<input value="${esc(f.target || '')}"`)}${fld('rs2', 'Current skills (comma separated)').replace('<input', `<input value="${esc(f.skills || '')}"`)}</div>
 <div class="row"><label>Hours per week<input id="rh" type="number" min="1" max="60" value="${esc(f.hours || 6)}"></label><label>Current level<select id="rl">${['beginner', 'intermediate', 'advanced'].map((x) => `<option ${f.level == x ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
-<div class="bt"><button class="btn" id="rgo" onclick="aiRoad()">Generate AI roadmap</button></div><div id="rout">`;
+<div class="bt"><button class="btn" id="rgo" onclick="aiRoad()"${atOff('road')}>Generate AI roadmap</button></div></div><div id="rout">${atView('road', '')}`;
   if (!a) return form + '</div>';
   const keys = aiKeys(a.data), done = keys.filter((k) => a.done[k]).length, pct = keys.length ? Math.round((done / keys.length) * 100) : 0;
   return form + `<div style="margin-top:24px"><div class="bar"><i style="width:${pct}%"></i></div><p id="rcount">${done}/${keys.length} milestones completed (${pct}%)</p><div id="rconf"></div><p>${esc(a.data.summary)}</p>
@@ -129,7 +154,7 @@ const aiMs = (k, v) => {
   const state = S.aiR;
   state.done[k] = v; sv();
   if (journeyProgress && state.recordId) {
-    journeyProgress.set(state.recordId, k, v).catch(() => { state.unsynced = { ...state.unsynced, [k]: v }; sv(); });
+    journeyProgress.set(state.recordId, k, v).catch((e) => { state.unsynced = { ...state.unsynced, [k]: v }; sv(); if (typeof Reliability !== 'undefined') Reliability.notices.fail('sync', e); });
   }
   go();
 };
@@ -137,7 +162,8 @@ const aiMs = (k, v) => {
 async function refreshLearn() {
   if (!journeyProgress || !S.aiR) return;
   let result;
-  try { result = await journeyProgress.sync(); } catch (e) { console.warn('Could not sync roadmap progress.', e); return; }
+  try { result = await journeyProgress.sync(); } catch (e) { console.warn('Could not sync roadmap progress.', e); if (typeof Reliability !== 'undefined') Reliability.notices.fail('sync', e); return; }
+  if (typeof Reliability !== 'undefined') Reliability.notices.ok('sync');
   const box = $('#rconf');
   if (!box || !S.aiR) return;
   document.querySelectorAll('#rout input[data-ms]').forEach((c) => { c.checked = Boolean(S.aiR.done[c.dataset.ms]); });
@@ -151,26 +177,30 @@ async function refreshLearn() {
 }
 PS.learn = refreshLearn;
 async function aiRoad() {
-  const o = $('#rout'), b = $('#rgo');
   const f = { target: val('rt'), skills: val('rs2'), hours: val('rh'), level: val('rl') };
   S.aiRF = f;
-  if (!f.target.trim()) { o.innerHTML = aerr('Please enter a target career.'); return; }
-  b.disabled = true; o.innerHTML = busy('Skillora AI is planning your roadmap…');
+  if (!f.target.trim()) { const o = $('#rout'); if (o) o.innerHTML = aerr('Please enter a target career.'); return; }
+  const id = atStart('road', 'Skillora AI is planning your roadmap…'); if (!id) return;
   try {
     const request = { targetCareer: f.target, currentSkills: f.skills, level: f.level, hoursPerWeek: Number(f.hours) };
     const d = await aiPost('/api/roadmap/generate', request);
     const state = { data: d, done: {} };
     if (journeyProgress) journeyProgress.saving(state, true);
-    S.aiR = state; sv(); go();
+    atFinish('road', id, 'idle', '');
+    S.aiR = state; sv(); if (location.hash === '#learn') go(); // other pages pick the roadmap up from S.aiR when opened
     void saveJourneyRecord({ type: 'learning-roadmap', request, roadmap: d, milestoneProgress: {} }, '#rout').then((record) => {
       if (journeyProgress) journeyProgress.saving(state, false);
       state.recordId = record ? record.id : ''; // '' = not saved: stays local only
       if (S.aiR === state) { sv(); return refreshLearn(); }
     });
-  } catch (e) { o.innerHTML = aerr(e.message); }
-  finally { b.disabled = false; }
+  } catch (e) { atFinish('road', id, 'error', aerr(e.message)); }
 }
 const _learn = R.learn;
 R.learn = () => _learn() + sec('s', `<h2>AI learning roadmap <span class="ch sm">Adaption AI</span></h2><p class="mu">Pick a target career and your weekly time. The AI builds stages and milestones you can tick off. Your entries are sent to the Skillora server and Adaption AI.</p>${aiRoadHTML()}`);
+
+if (typeof Reliability !== 'undefined' && window.SkilloraJourneyMigrationPromise) {
+  window.SkilloraJourneyMigrationPromise.then((r) => { if (r && r.status === 'failed') Reliability.notices.fail('idb', null, 'migration'); })
+    .catch(() => Reliability.notices.fail('idb', null, 'migration'));
+}
 
 go();

@@ -39,7 +39,14 @@ table{width:100%;border-collapse:collapse}td,th{padding:9px 6px;border-bottom:1p
 .r-classic .hh{text-align:center;overflow:hidden}.r-classic .ph{float:none;display:block;margin:0 auto 8px}.r-modern .hh{background:#5B3F33;margin:-30px -30px 6px;padding:22px 30px;overflow:hidden}.r-modern h2,.r-modern .ct{color:#FBF5EA}.r-min{font-family:Inter,sans-serif}.r-min h4{border:0;color:#222}
 footer{background:var(--co);color:var(--tn);text-align:center;padding:34px 20px;font-size:13px}
 @media(max-width:800px){.hero,.g2,.cr{grid-template-columns:1fr}.hd{padding:10px 14px}.it2 dl{margin-left:0}}
-@media print{body *{visibility:hidden}#pv,#pv *{visibility:visible}#pv{position:absolute;left:0;top:0;width:100%;box-shadow:none}}
+@page{margin:14mm}
+/* Printing the Craft page (script.js marks everything except the resume with .pr-hide): only the resume is printed. */
+@media print{body.pr-on .pr-hide,body.pr-on .hd,body.pr-on footer{display:none!important}
+body.pr-on .band,body.pr-on .band .in,body.pr-on .cr{display:block;padding:0!important;margin:0!important;background:none!important;border:0!important}
+body.pr-on #pv{box-shadow:none;margin:0;width:100%}
+body.pr-on .resume{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:none}
+body.pr-on .resume h4{break-after:avoid}body.pr-on .resume li,body.pr-on .resume p{break-inside:avoid}}
+#skwarn{position:sticky;top:0;z-index:20}.skwarn-item{background:#fbe9c9;border-bottom:2px solid #b3402a;color:#4d1a0d;padding:10px 20px;font-size:14px}.skwarn-item b{margin-right:4px}
 
 .ck{display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-weight:400}.ck input{width:auto;margin:0}
 .aibusy{padding:40px 0;text-align:center;color:var(--mo)}.spin{display:inline-block;width:34px;height:34px;border:3px solid var(--tn);border-top-color:var(--ch);border-radius:50%;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
